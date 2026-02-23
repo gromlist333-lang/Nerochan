@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum LedgerType {
+  CREDIT
+  DEBIT
+}
+
+enum CoinBalanceType {
+  EARNED
+  PAID
+}
+
+enum LedgerSourceType {
+  READING
+  PACK_BUY
+  PACK_REFUND
+  MARKET_BUY
+  MARKET_SELL
+  QUEST
+  PAYMENT
+  ADMIN
+}
+
+enum CardRarity {
+  C
+  R
+  SR
+  SSR
+}
+
+enum PackType {
+  NORMAL
+  LIMITED
+}
+
+enum PackOpenStatus {
+  PURCHASED
+  OPENED
+}
+
+enum MarketOrderStatus {
+  OPEN
+  FILLED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model User {
+  id           Int             @id @default(autoincrement())
+  nickname     String          @unique
+  avatarUrl    String?
+  role         UserRole        @default(USER)
+  createdAt    DateTime        @default(now())
+  wallet       CoinWallet?
+  ledger       CoinLedger[]
+  readProgress ReadProgress[]
+  cards        UserCard[]
+  packOpens    PackOpen[]
+  sellOrders   MarketOrder[]   @relation("SellerOrders")
+  buyTrades    MarketTrade[]   @relation("BuyerTrades")
+  sellTrades   MarketTrade[]   @relation("SellerTrades")
+  quests       QuestProgress[]
+  payments     Payment[]
+
+  @@index([createdAt])
+}
+
+model CoinWallet {
+  userId        Int      @id
+  balanceEarned Int      @default(0)
+  balancePaid   Int      @default(0)
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id])
+}
+
+model CoinLedger {
+  id          Int             @id @default(autoincrement())
+  userId      Int
+  type        LedgerType
+  balanceType CoinBalanceType
+  amount      Int
+  sourceType  LedgerSourceType
+  sourceId    Int?
+  metaJson    Json?
+  createdAt   DateTime        @default(now())
+  user        User            @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([sourceType, sourceId])
+}
+
+model MangaTitle {
+  id          Int            @id @default(autoincrement())
+  slug        String         @unique
+  name        String
+  description String?
+  coverUrl    String?
+  createdAt   DateTime       @default(now())
+  chapters    MangaChapter[]
+
+  @@index([createdAt])
+}
+
+model MangaChapter {
+  id           Int            @id @default(autoincrement())
+  titleId      Int
+  chapterNo    Int
+  name         String
+  pagesCount   Int
+  contentUrl   String?
+  createdAt    DateTime       @default(now())
+  title        MangaTitle     @relation(fields: [titleId], references: [id])
+  readProgress ReadProgress[]
+
+  @@unique([titleId, chapterNo])
+  @@index([titleId, createdAt])
+}
+
+model ReadProgress {
+  id            Int          @id @default(autoincrement())
+  userId        Int
+  chapterId     Int
+  scrollPercent Float
+  timeSpentSec  Int
+  isCompleted   Boolean      @default(false)
+  completedAt   DateTime?
+  rewardGiven   Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  user          User         @relation(fields: [userId], references: [id])
+  chapter       MangaChapter @relation(fields: [chapterId], references: [id])
+
+  @@unique([userId, chapterId])
+  @@index([userId, createdAt])
+  @@index([chapterId])
+}
+
+model Card {
+  id         Int        @id @default(autoincrement())
+  name       String
+  rarity     CardRarity
+  collection String
+  imageUrl   String?
+  createdAt  DateTime   @default(now())
+  userCards  UserCard[]
+  dropTables DropTable[]
+  orders     MarketOrder[]
+
+  @@index([rarity, collection])
+  @@index([createdAt])
+}
+
+model UserCard {
+  id            Int          @id @default(autoincrement())
+  userId        Int
+  cardId        Int
+  isLocked      Boolean      @default(false)
+  acquiredAt    DateTime     @default(now())
+  acquiredFrom  String?
+  acquiredRefId Int?
+  user          User         @relation(fields: [userId], references: [id])
+  card          Card         @relation(fields: [cardId], references: [id])
+  order         MarketOrder?
+
+  @@index([userId, acquiredAt])
+  @@index([cardId])
+  @@index([isLocked])
+}
+
+model Pack {
+  id          Int        @id @default(autoincrement())
+  code        String     @unique
+  name        String
+  type        PackType
+  price       Int
+  cardsCount  Int        @default(5)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  drops       DropTable[]
+  opens       PackOpen[]
+
+  @@index([isActive, createdAt])
+}
+
+model DropTable {
+  id        Int      @id @default(autoincrement())
+  packId    Int
+  cardId    Int
+  weight    Int
+  isRPlus   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  pack      Pack     @relation(fields: [packId], references: [id])
+  card      Card     @relation(fields: [cardId], references: [id])
+
+  @@unique([packId, cardId])
+  @@index([packId])
+  @@index([cardId])
+}
+
+model PackOpen {
+  id           Int            @id @default(autoincrement())
+  userId       Int
+  packId       Int
+  status       PackOpenStatus @default(PURCHASED)
+  openedCardIds Int[]
+  createdAt    DateTime       @default(now())
+  openedAt     DateTime?
+  user         User           @relation(fields: [userId], references: [id])
+  pack         Pack           @relation(fields: [packId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model MarketOrder {
+  id         Int              @id @default(autoincrement())
+  sellerId   Int
+  userCardId Int              @unique
+  cardId     Int
+  price      Int
+  status     MarketOrderStatus @default(OPEN)
+  createdAt  DateTime         @default(now())
+  filledAt   DateTime?
+  seller     User             @relation("SellerOrders", fields: [sellerId], references: [id])
+  userCard   UserCard         @relation(fields: [userCardId], references: [id])
+  card       Card             @relation(fields: [cardId], references: [id])
+  trade      MarketTrade?
+
+  @@index([status, createdAt])
+  @@index([cardId, status])
+  @@index([sellerId, createdAt])
+}
+
+model MarketTrade {
+  id         Int      @id @default(autoincrement())
+  orderId    Int      @unique
+  buyerId    Int
+  sellerId   Int
+  priceGross Int
+  feeAmount  Int
+  priceNet   Int
+  createdAt  DateTime @default(now())
+  order      MarketOrder @relation(fields: [orderId], references: [id])
+  buyer      User     @relation("BuyerTrades", fields: [buyerId], references: [id])
+  seller     User     @relation("SellerTrades", fields: [sellerId], references: [id])
+
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+}
+
+model Quest {
+  id          Int             @id @default(autoincrement())
+  code        String          @unique
+  title       String
+  description String?
+  rewardCoins Int
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  progresses  QuestProgress[]
+
+  @@index([isActive, createdAt])
+}
+
+model QuestProgress {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  questId     Int
+  progress    Int      @default(0)
+  isCompleted Boolean  @default(false)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id])
+  quest       Quest    @relation(fields: [questId], references: [id])
+
+  @@unique([userId, questId])
+  @@index([userId, createdAt])
+}
+
+model Payment {
+  id          Int           @id @default(autoincrement())
+  userId      Int
+  provider    String
+  amount      Int
+  currency    String        @default("USD")
+  status      PaymentStatus @default(PENDING)
+  externalRef String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  user        User          @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
